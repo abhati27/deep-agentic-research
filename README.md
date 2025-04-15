@@ -7,6 +7,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![JavaScript](https://img.shields.io/badge/JavaScript-ES2022-F7DF1E?logo=javascript&logoColor=black)](https://tc39.es/ecma262/)
 [![CSS3](https://img.shields.io/badge/CSS3-Modern-1572B6?logo=css3)](https://www.w3.org/Style/CSS/)
+[![Node.js](https://img.shields.io/badge/Node.js-18+-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
 
 <br/>
 
@@ -18,7 +19,7 @@
 
 ## Overview
 
-Deep Agentic Research is a research-first AI interface built for autonomous information discovery. It orchestrates multiple AI models across providers to perform multi-depth web research — searching, extracting, reasoning, and synthesizing comprehensive analyses in real time.
+Deep Agentic Research is a full-stack, research-first AI interface built for autonomous information discovery. It orchestrates multiple AI models across providers to perform multi-depth web research — searching, extracting, reasoning, and synthesizing comprehensive analyses in real time.
 
 Unlike simple chatbots, it runs a **multi-step agentic loop**: generating search queries, crawling sources, extracting relevant data, analyzing findings at each depth level, and producing structured research reports — all while streaming progress updates to the user.
 
@@ -28,21 +29,10 @@ Unlike simple chatbots, it runs a **multi-step agentic loop**: generating search
 - **Multi-provider AI routing** — Supports OpenAI, Google (Gemini), Anthropic, DeepSeek, Together AI, OpenRouter, and custom providers
 - **Real-time activity streaming** — Watch the research process unfold with live activity feeds and progress tracking
 - **Dual-mode interface** — Quick search for rapid answers, Deep Research for comprehensive multi-source analysis
-- **Dynamic API key management** — Configure multiple AI provider keys through the UI, stored locally in browser
+- **Dynamic API key management** — Configure multiple AI provider keys through the UI, stored securely in browser
+- **Persistent chat history** — SQLite-backed storage with full conversation management
 - **Dark/Light themes** — Full design system with smooth theme transitions
 - **Keyboard-first UX** — `⌘K` to focus, `⌘⇧N` for new chat, `Esc` to dismiss panels
-
----
-
-## Demo
-
-<div align="center">
-
-![Research Flow Demo](docs/screenshots/demo-flow.webp)
-
-*Deep Research mode: autonomous multi-depth search, extraction, analysis, and synthesis*
-
-</div>
 
 ---
 
@@ -171,17 +161,17 @@ graph LR
 ### Prerequisites
 
 - A modern web browser (Chrome, Firefox, Safari, Edge)
-- [Node.js](https://nodejs.org/) 18+ (for the backend)
+- [Node.js](https://nodejs.org/) 18+
 - At least one AI provider API key
 
 ### Quick Start
 
 ```bash
 # Clone the repository
-git clone https://github.com/yourusername/deep-agentic-research.git
+git clone https://github.com/abhati27/deep-agentic-research.git
 cd deep-agentic-research
 
-# Install backend dependencies
+# Install dependencies
 npm install
 
 # Configure environment
@@ -193,19 +183,6 @@ npm start
 ```
 
 Open [http://localhost:3000](http://localhost:3000) in your browser.
-
-### Frontend Only (No Backend)
-
-To preview the UI without the backend:
-
-```bash
-# Serve the static files
-npx serve .
-# or
-python3 -m http.server 8080
-```
-
-The interface runs in demo mode with simulated research flows. All backend-dependent actions display integration notices.
 
 ---
 
@@ -277,7 +254,7 @@ The UI is built on a comprehensive CSS design system with:
 
 | Layer | Technology |
 |---|---|
-| **Frontend** | Vanilla HTML/CSS/JS (no framework dependencies) |
+| **Frontend** | Vanilla HTML/CSS/JS (zero framework dependencies) |
 | **Typography** | Inter + JetBrains Mono (Google Fonts) |
 | **Backend** | Node.js + Express.js |
 | **AI Integration** | Vercel AI SDK (`ai`, `@ai-sdk/*`) |
@@ -294,8 +271,8 @@ The UI is built on a comprehensive CSS design system with:
 - [x] Real-time research activity panel
 - [x] Dark / Light theme support
 - [x] Responsive design
-- [ ] Backend API with real AI integration
-- [ ] Persistent chat history (SQLite)
+- [x] Backend API with AI integration
+- [x] Persistent chat history (SQLite)
 - [ ] Document/report export (PDF, Markdown)
 - [ ] Authentication & multi-user support
 - [ ] RAG integration for local document analysis
