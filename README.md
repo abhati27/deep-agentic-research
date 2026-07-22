@@ -17,6 +17,14 @@
 
 ---
 
+## Demo
+
+A live run — asking a question, watching the research activity stream in real time, and reading the synthesized answer with cited sources:
+
+![Deep Agentic Research demo](docs/screenshots/demo.gif)
+
+---
+
 ## Overview
 
 Deep Agentic Research is a full-stack, research-first AI interface built for autonomous information discovery. It orchestrates multiple AI models across providers to perform multi-depth web research — searching, extracting, reasoning, and synthesizing comprehensive analyses in real time.
