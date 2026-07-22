@@ -8,6 +8,9 @@ node_modules/
 # Database
 *.db
 *.sqlite
+*.db-shm
+*.db-wal
+data/
 
 # OS
 .DS_Store

@@ -26,7 +26,7 @@ Unlike simple chatbots, it runs a **multi-step agentic loop**: generating search
 ### Key Capabilities
 
 - **Multi-depth research** — Configurable-depth search → extract → analyze loops that iteratively refine knowledge
-- **Multi-provider AI routing** — Supports OpenAI, Google (Gemini), Anthropic, DeepSeek, Together AI, OpenRouter, and custom providers
+- **Multi-provider AI routing** — Supports OpenAI, Google (Gemini), Anthropic, DeepSeek, Together AI, OpenRouter, local models via Ollama, and custom OpenAI-compatible providers
 - **Real-time activity streaming** — Watch the research process unfold with live activity feeds and progress tracking
 - **Dual-mode interface** — Quick search for rapid answers, Deep Research for comprehensive multi-source analysis
 - **Dynamic API key management** — Configure multiple AI provider keys through the UI, stored securely in browser
@@ -69,20 +69,21 @@ deep-agentic-research/
 │   ├── components.css      # Component styles — buttons, modals, cards
 │   └── animations.css      # Keyframe animations & transitions
 ├── js/
-│   └── app.js              # Application logic — state, providers, streaming
-├── server/                 # Backend API (Node.js/Express)
-│   ├── index.js            # Entry point — routes, static serving
+│   └── app.js              # Frontend — state, providers, SSE research client
+├── server/                 # Backend API (Node.js / Express)
+│   ├── index.js            # Entry point — static serving + route mounting
 │   ├── ai/
-│   │   └── providers.js    # Multi-provider model router
+│   │   └── providers.js    # Multi-provider model router (OpenAI/Anthropic/Google/local)
 │   ├── tools/
-│   │   ├── search.js       # Web search tool
-│   │   ├── extract.js      # Content extraction tool
-│   │   └── deep-research.js # Deep research orchestration loop
+│   │   ├── search.js       # Web search + extraction (Tavily)
+│   │   └── deep-research.js # Search + deep-research orchestration loop
 │   ├── routes/
-│   │   └── chat.js         # Chat API (SSE streaming)
-│   └── db/
-│       ├── schema.js       # SQLite schema (Drizzle ORM)
-│       └── index.js        # Database connection
+│   │   ├── chat.js         # POST /api/chat — SSE streaming
+│   │   └── chats.js        # Chat history CRUD
+│   ├── db/
+│   │   └── index.js        # SQLite schema + connection (better-sqlite3)
+│   └── lib/
+│       └── sse.js          # Server-Sent Events helper
 └── docs/
     └── screenshots/        # Documentation assets
 ```
@@ -194,6 +195,7 @@ Configure AI providers through the **Settings** modal (gear icon in the header) 
 
 ```env
 # .env
+TAVILY_API_KEY=tvly-...   # web search (required for Deep Research)
 OPENAI_API_KEY=sk-...
 GOOGLE_API_KEY=AIza...
 ANTHROPIC_API_KEY=sk-ant-...
@@ -202,20 +204,21 @@ TOGETHER_API_KEY=tg-...
 OPENROUTER_API_KEY=sk-or-...
 ```
 
-Keys set in the UI (stored in `localStorage`) take priority over environment variables.
+Keys set in the UI (stored in `localStorage`) take priority over environment variables. Web search uses [Tavily](https://tavily.com); without a Tavily key, **Search** mode answers directly from the model and **Deep Research** is disabled.
 
 ### Supported Models
 
 | Provider | Router Models | Reasoning Models |
 |---|---|---|
-| **OpenAI** | GPT-4o, GPT-4o Mini | o3-mini, o1 |
-| **Google** | Gemini 2.5 Pro, Gemini 2.5 Flash | Gemini 2.5 Pro Thinking |
-| **Anthropic** | Claude 4 Sonnet, Claude 3.5 Sonnet, Claude 3.5 Haiku | — |
+| **OpenAI** | GPT-4o, GPT-4o Mini | o3-mini |
+| **Google** | Gemini 2.5 Pro, Gemini 2.5 Flash | — |
+| **Anthropic** | Claude Sonnet 5, Claude Haiku 4.5 | Claude Opus 4.8 |
 | **DeepSeek** | DeepSeek V3 | DeepSeek R1 |
-| **Together AI** | Llama 3.1 405B, Qwen 2.5 72B | — |
+| **Together AI** | Llama 3.3 70B, Qwen 2.5 72B | — |
 | **OpenRouter** | Auto (any model) | — |
+| **Local (Ollama)** | Any pulled model | Any pulled model |
 
-Custom providers can be added dynamically through the UI.
+Local models run through [Ollama](https://ollama.com)'s OpenAI-compatible endpoint and need no API key. Custom OpenAI-compatible providers can be added dynamically through the UI.
 
 ---
 
@@ -257,9 +260,12 @@ The UI is built on a comprehensive CSS design system with:
 | **Frontend** | Vanilla HTML/CSS/JS (zero framework dependencies) |
 | **Typography** | Inter + JetBrains Mono (Google Fonts) |
 | **Backend** | Node.js + Express.js |
-| **AI Integration** | Vercel AI SDK (`ai`, `@ai-sdk/*`) |
-| **Database** | SQLite + Drizzle ORM |
+| **AI Integration** | Native `fetch` to each provider's API (OpenAI-compatible, Anthropic Messages, Gemini) |
+| **Web Search** | Tavily API |
+| **Database** | SQLite (`better-sqlite3`) |
 | **Streaming** | Server-Sent Events (SSE) |
+
+Dependencies are kept deliberately minimal — just `express` and `better-sqlite3`; every provider and search call goes through the built-in `fetch`.
 
 ---
 

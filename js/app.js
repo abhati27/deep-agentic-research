@@ -1,8 +1,8 @@
 /**
  * Deep Agentic Research — Frontend Application
  * ============================================
- * All interaction logic, simulated flows, and UI state management.
- * Backend integration points throw descriptive errors.
+ * UI state, provider configuration, and the streaming research client that
+ * talks to the backend API over Server-Sent Events.
  */
 
 (function () {
@@ -34,12 +34,11 @@
       logo: 'OAI',
       logoClass: 'openai',
       placeholder: 'sk-...',
-      models: 'GPT-4o, GPT-4o Mini, o3-mini, o1',
+      models: 'GPT-4o, GPT-4o Mini, o3-mini',
       modelList: [
         { value: 'gpt-4o', label: 'GPT-4o', type: 'router' },
         { value: 'gpt-4o-mini', label: 'GPT-4o Mini', type: 'router' },
         { value: 'o3-mini', label: 'o3-mini', type: 'reasoning' },
-        { value: 'o1', label: 'o1', type: 'reasoning' },
       ],
       removable: false,
     },
@@ -53,7 +52,6 @@
       modelList: [
         { value: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', type: 'router' },
         { value: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', type: 'router' },
-        { value: 'gemini-2.5-pro-thinking', label: 'Gemini 2.5 Pro Thinking', type: 'reasoning' },
       ],
       removable: false,
     },
@@ -63,11 +61,11 @@
       logo: 'A',
       logoClass: 'anthropic',
       placeholder: 'sk-ant-...',
-      models: 'Claude 4 Sonnet, Claude 3.5 Sonnet, Claude 3.5 Haiku',
+      models: 'Claude Opus 4.8, Sonnet 5, Haiku 4.5',
       modelList: [
-        { value: 'claude-4-sonnet', label: 'Claude 4 Sonnet', type: 'router' },
-        { value: 'claude-3.5-sonnet', label: 'Claude 3.5 Sonnet', type: 'router' },
-        { value: 'claude-3.5-haiku', label: 'Claude 3.5 Haiku', type: 'router' },
+        { value: 'claude-opus-4-8', label: 'Claude Opus 4.8', type: 'reasoning' },
+        { value: 'claude-sonnet-5', label: 'Claude Sonnet 5', type: 'router' },
+        { value: 'claude-haiku-4-5', label: 'Claude Haiku 4.5', type: 'router' },
       ],
       removable: false,
     },
@@ -77,10 +75,10 @@
       logo: 'DS',
       logoClass: 'deepseek',
       placeholder: 'sk-...',
-      models: 'DeepSeek R1, DeepSeek V3',
+      models: 'DeepSeek V3, DeepSeek R1',
       modelList: [
-        { value: 'deepseek-r1', label: 'DeepSeek R1', type: 'reasoning' },
-        { value: 'deepseek-v3', label: 'DeepSeek V3', type: 'router' },
+        { value: 'deepseek-chat', label: 'DeepSeek V3', type: 'router' },
+        { value: 'deepseek-reasoner', label: 'DeepSeek R1', type: 'reasoning' },
       ],
       removable: false,
     },
@@ -90,10 +88,10 @@
       logo: 'TG',
       logoClass: 'together',
       placeholder: 'tg-...',
-      models: 'Llama 3.1 405B, Mixtral, Qwen',
+      models: 'Llama 3.3 70B, Qwen 2.5 72B',
       modelList: [
-        { value: 'meta-llama/Meta-Llama-3.1-405B-Instruct', label: 'Llama 3.1 405B', type: 'router' },
-        { value: 'Qwen/Qwen2.5-72B-Instruct', label: 'Qwen 2.5 72B', type: 'router' },
+        { value: 'meta-llama/Llama-3.3-70B-Instruct-Turbo', label: 'Llama 3.3 70B', type: 'router' },
+        { value: 'Qwen/Qwen2.5-72B-Instruct-Turbo', label: 'Qwen 2.5 72B', type: 'router' },
       ],
       removable: false,
     },
@@ -107,6 +105,32 @@
       modelList: [
         { value: 'openrouter/auto', label: 'Auto (OpenRouter)', type: 'router' },
       ],
+      removable: false,
+    },
+    {
+      id: 'ollama',
+      name: 'Local (Ollama)',
+      logo: 'OL',
+      logoClass: 'ollama',
+      placeholder: 'No key needed — run ollama serve',
+      keyless: true,
+      models: 'Any locally pulled model',
+      modelList: [
+        { value: 'llama3.1', label: 'Llama 3.1 (local)', type: 'router' },
+        { value: 'phi4-mini-reasoning:latest', label: 'Phi-4 Mini Reasoning (local)', type: 'reasoning' },
+        { value: 'qwen2.5', label: 'Qwen 2.5 (local)', type: 'router' },
+      ],
+      removable: false,
+    },
+    {
+      id: 'tavily',
+      name: 'Tavily (Web Search)',
+      logo: 'TV',
+      logoClass: 'tavily',
+      placeholder: 'tvly-...',
+      models: 'Powers web search for research',
+      search: true, // not an LLM — excluded from model dropdowns
+      modelList: [],
       removable: false,
     },
   ];
@@ -129,6 +153,7 @@
     apiKeys: {},
     selectedRouterModel: 'gpt-4o',
     selectedReasoningModel: 'o3-mini',
+    abortController: null,
   };
 
   // ============================================
@@ -171,7 +196,7 @@
     loadApiKeys();
     applyTheme(state.theme);
     setupEventListeners();
-    populateSampleHistory();
+    refreshHistory();
     updateModeIndicator();
     rebuildModelDropdowns();
     dom.chatInput.focus();
@@ -267,7 +292,8 @@
 
     state.providers.forEach((provider) => {
       const key = getApiKey(provider.id);
-      const isConfigured = !!key;
+      const isConfigured = provider.keyless || !!key;
+      const statusLabel = provider.keyless ? 'Local' : isConfigured ? 'Active' : 'Not set';
 
       const card = document.createElement('div');
       card.className = 'provider-card';
@@ -282,7 +308,7 @@
           </div>
           <div class="provider-status ${isConfigured ? 'configured' : 'not-configured'}">
             <span class="provider-status-dot"></span>
-            ${isConfigured ? 'Active' : 'Not set'}
+            ${statusLabel}
           </div>
         </div>
         <div class="provider-card-body">
@@ -354,9 +380,12 @@
     const reasoningDropdown = $('#dropdown-reasoning-model');
     if (!routerDropdown || !reasoningDropdown) return;
 
-    // Collect all models from configured providers (or all if none configured)
-    const configuredProviders = state.providers.filter((p) => getApiKey(p.id));
-    const sourceProviders = configuredProviders.length > 0 ? configuredProviders : state.providers;
+    // Collect models from configured providers (or all if none configured).
+    // Search-only providers (Tavily) never contribute models; keyless
+    // providers (local Ollama) count as configured without a key.
+    const usableProviders = state.providers.filter((p) => !p.search);
+    const configuredProviders = usableProviders.filter((p) => p.keyless || getApiKey(p.id));
+    const sourceProviders = configuredProviders.length > 0 ? configuredProviders : usableProviders;
 
     const routerModels = [];
     const reasoningModels = [];
@@ -421,7 +450,7 @@
 
         // Check if provider is configured
         const provider = state.providers.find((p) => (p.modelList || []).some((m) => m.value === value));
-        if (provider && !getApiKey(provider.id)) {
+        if (provider && !provider.keyless && !getApiKey(provider.id)) {
           showToast(`No API key set for ${provider.name}. Open Settings to configure.`, 'error', 4000);
         }
       });
@@ -586,10 +615,10 @@
           <button class="message-action-btn" title="Copy" onclick="window.__app.copyMessage(this)">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
           </button>
-          <button class="message-action-btn" title="Thumbs up" onclick="window.__app.showBackendError('Vote system requires backend integration.')">
+          <button class="message-action-btn" title="Thumbs up" onclick="window.__app.showFeatureUnavailable('Feedback voting isn\u2019t wired up yet.')">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg>
           </button>
-          <button class="message-action-btn" title="Thumbs down" onclick="window.__app.showBackendError('Vote system requires backend integration.')">
+          <button class="message-action-btn" title="Thumbs down" onclick="window.__app.showFeatureUnavailable('Feedback voting isn\u2019t wired up yet.')">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3zm7-13h2.67A2.31 2.31 0 0 1 22 4v7a2.31 2.31 0 0 1-2.33 2H17"/></svg>
           </button>
         </div>
@@ -612,15 +641,72 @@
     scrollToBottom();
   }
 
-  function formatContent(text) {
-    return text
-      .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-      .replace(/\*(.*?)\*/g, '<em>$1</em>')
+  // Compact Markdown renderer. Model output is untrusted, so everything is
+  // HTML-escaped first and only a known set of inline/block constructs are
+  // then re-introduced — no raw HTML from the model ever reaches the DOM.
+  function escapeHtml(s) {
+    return s
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function renderInline(text) {
+    return escapeHtml(text)
       .replace(/`([^`]+)`/g, '<code>$1</code>')
-      .replace(/\n\n/g, '</p><p>')
-      .replace(/\n/g, '<br>')
-      .replace(/^/, '<p>')
-      .replace(/$/, '</p>');
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>')
+      // [text](http…) — only http(s) links, rendered safely in a new tab.
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
+        '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  }
+
+  function formatContent(text) {
+    const lines = text.split('\n');
+    const html = [];
+    let inCode = false;
+    let codeBuf = [];
+    let listType = null; // 'ul' | 'ol'
+
+    const closeList = () => {
+      if (listType) { html.push(`</${listType}>`); listType = null; }
+    };
+
+    for (const line of lines) {
+      const fence = line.match(/^```/);
+      if (fence) {
+        if (inCode) { html.push(`<pre><code>${escapeHtml(codeBuf.join('\n'))}</code></pre>`); codeBuf = []; inCode = false; }
+        else { closeList(); inCode = true; }
+        continue;
+      }
+      if (inCode) { codeBuf.push(line); continue; }
+
+      const heading = line.match(/^(#{1,6})\s+(.*)$/);
+      if (heading) { closeList(); const l = heading[1].length; html.push(`<h${l}>${renderInline(heading[2])}</h${l}>`); continue; }
+
+      if (/^\s*([-*])\s+/.test(line)) {
+        if (listType !== 'ul') { closeList(); html.push('<ul>'); listType = 'ul'; }
+        html.push(`<li>${renderInline(line.replace(/^\s*[-*]\s+/, ''))}</li>`);
+        continue;
+      }
+      if (/^\s*\d+\.\s+/.test(line)) {
+        if (listType !== 'ol') { closeList(); html.push('<ol>'); listType = 'ol'; }
+        html.push(`<li>${renderInline(line.replace(/^\s*\d+\.\s+/, ''))}</li>`);
+        continue;
+      }
+
+      if (/^\s*>\s?/.test(line)) { closeList(); html.push(`<blockquote>${renderInline(line.replace(/^\s*>\s?/, ''))}</blockquote>`); continue; }
+      if (/^\s*(---|\*\*\*)\s*$/.test(line)) { closeList(); html.push('<hr>'); continue; }
+
+      if (line.trim() === '') { closeList(); continue; }
+
+      closeList();
+      html.push(`<p>${renderInline(line)}</p>`);
+    }
+    if (inCode) html.push(`<pre><code>${escapeHtml(codeBuf.join('\n'))}</code></pre>`);
+    closeList();
+    return html.join('');
   }
 
   function addToolCall(text) {
@@ -648,113 +734,112 @@
   }
 
   // ============================================
-  // SIMULATED RESEARCH FLOW
+  // RESEARCH FLOW (backend-driven, SSE)
   // ============================================
-  async function simulateResponse(query) {
+  async function runResearch(query) {
     if (state.isStreaming) return;
-    state.isStreaming = true;
 
-    dom.btnSend.style.display = 'none';
-    dom.btnStop.style.display = 'flex';
-
-    if (state.searchMode === 'deep-research') {
-      await simulateDeepResearch(query);
-    } else {
-      await simulateSearchResponse(query);
-    }
-
-    state.isStreaming = false;
-    dom.btnSend.style.display = 'flex';
-    dom.btnStop.style.display = 'none';
-    dom.btnSend.disabled = dom.chatInput.value.trim().length === 0;
-  }
-
-  async function simulateSearchResponse(query) {
-    const toolEl = addToolCall(`Searching for "${query.slice(0, 50)}${query.length > 50 ? '...' : ''}"`);
-    toggleResearchPanel(true);
-
-    addActivity('search', 'pending', `Searching for "${query.slice(0, 60)}..."`);
-
-    await sleep(1200);
-
-    const mockSources = generateMockSources(query);
-    mockSources.forEach((src) => addSource(src.url, src.title));
-    addActivity('search', 'complete', `Found ${mockSources.length} relevant results`);
-
-    await sleep(600);
-
-    addActivity('extract', 'pending', `Analyzing top results...`);
-    removeToolCall(toolEl);
-
-    const extractTool = addToolCall('Extracting data from top results...');
-
-    await sleep(1500);
-    addActivity('extract', 'complete', `Extracted key information from ${mockSources.length} sources`);
-    removeToolCall(extractTool);
-
-    const response = generateMockResponse(query);
-    const msgEl = addMessage('assistant', '', { streaming: true });
-    await streamText(msgEl, response);
-  }
-
-  async function simulateDeepResearch(query) {
-    toggleResearchPanel(true);
-
-    dom.researchProgress.style.display = '';
-    let progress = 0;
-    const maxDepth = 5;
-
-    for (let depth = 1; depth <= maxDepth; depth++) {
-      if (!state.isStreaming) break;
-
-      dom.progressDepthText.textContent = `Depth ${depth} / ${maxDepth}`;
-
-      addActivity('search', 'pending', `[Depth ${depth}] Searching: "${getSubTopic(query, depth)}"`);
-      await sleep(800 + Math.random() * 600);
-      if (!state.isStreaming) break;
-
-      const sources = generateMockSources(getSubTopic(query, depth), 3);
-      sources.forEach((src) => addSource(src.url, src.title));
-      addActivity('search', 'complete', `Found ${sources.length} results at depth ${depth}`);
-
-      progress += 10;
-      updateProgress(progress);
-
-      for (const src of sources.slice(0, 2)) {
-        if (!state.isStreaming) break;
-        addActivity('extract', 'pending', `Analyzing ${new URL(src.url).hostname}`);
-        await sleep(600 + Math.random() * 400);
-        addActivity('extract', 'complete', `Extracted from ${new URL(src.url).hostname}`);
-        progress += 5;
-        updateProgress(progress);
-      }
-
-      if (!state.isStreaming) break;
-      addActivity('analyze', 'pending', 'Analyzing findings...');
-      await sleep(1000 + Math.random() * 500);
-      addActivity('analyze', 'complete', `Depth ${depth} analysis: Identified ${2 + depth} key insights and ${Math.max(0, 3 - depth)} remaining gaps`);
-      progress += 10;
-      updateProgress(progress);
-    }
-
-    if (!state.isStreaming) {
-      dom.researchProgress.style.display = 'none';
+    const model = getSelectedModel();
+    if (!model) {
+      showToast('Select a model with an API key configured, or choose Local (Ollama).', 'error', 5000);
       return;
     }
 
-    addActivity('synthesis', 'pending', 'Preparing final comprehensive analysis...');
-    await sleep(1500);
-    updateProgress(95);
-    addActivity('synthesis', 'complete', 'Research completed');
-    updateProgress(100);
+    state.isStreaming = true;
+    dom.btnSend.style.display = 'none';
+    dom.btnStop.style.display = 'flex';
 
-    const response = generateDeepResearchResponse(query);
-    const msgEl = addMessage('assistant', '', { streaming: true });
-    await streamText(msgEl, response);
+    toggleResearchPanel(true);
+    const toolEl = addToolCall(state.searchMode === 'deep-research' ? 'Researching…' : 'Searching…');
 
+    if (state.searchMode === 'deep-research') {
+      dom.researchProgress.style.display = '';
+      updateProgress(0);
+    }
+
+    // The assistant bubble is created lazily on the first text token so the
+    // activity feed leads while sources are still being gathered.
+    let msgEl = null;
+    let answer = '';
+    const controller = new AbortController();
+    state.abortController = controller;
+
+    try {
+      const res = await fetch('/api/chat', {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          'x-provider-keys': JSON.stringify(state.apiKeys),
+        },
+        body: JSON.stringify({
+          chatId: state.currentChat,
+          message: query,
+          mode: state.searchMode,
+          provider: model.provider,
+          model: model.value,
+        }),
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || `Request failed (${res.status})`);
+      }
+
+      for await (const { event, data } of parseEventStream(res.body)) {
+        switch (event) {
+          case 'start':
+            state.currentChat = data.chatId;
+            break;
+          case 'activity':
+            addActivity(data.type, data.status, data.message);
+            break;
+          case 'source':
+            addSource(data.url, data.title);
+            break;
+          case 'progress':
+            if (data.depth) dom.progressDepthText.textContent = `Depth ${data.depth} / ${data.maxDepth}`;
+            updateProgress(data.percent);
+            break;
+          case 'text-delta':
+            if (!msgEl) {
+              removeToolCall(toolEl);
+              msgEl = addMessage('assistant', '', { streaming: true });
+            }
+            answer += data.delta;
+            updateMessageContent(msgEl, answer, true);
+            break;
+          case 'done':
+            state.currentChat = data.chatId;
+            break;
+          case 'error':
+            if (!msgEl) msgEl = addMessage('assistant', '', {});
+            showToast(data.message, 'error', 6000);
+            break;
+        }
+      }
+    } catch (err) {
+      if (err.name !== 'AbortError') {
+        showToast(err.message || 'Research failed. Check the server and your API key.', 'error', 6000);
+      }
+    } finally {
+      removeToolCall(toolEl);
+      if (msgEl) updateMessageContent(msgEl, answer, false);
+      finishStreaming();
+      refreshHistory();
+    }
+  }
+
+  function finishStreaming() {
+    state.isStreaming = false;
+    state.abortController = null;
+    dom.btnSend.style.display = 'flex';
+    dom.btnStop.style.display = 'none';
+    dom.btnSend.disabled = dom.chatInput.value.trim().length === 0;
+    $$('.streaming-cursor').forEach((el) => el.classList.remove('streaming-cursor'));
     setTimeout(() => {
-      dom.researchProgress.style.display = 'none';
-    }, 2000);
+      if (!state.isStreaming) dom.researchProgress.style.display = 'none';
+    }, 1500);
   }
 
   function updateProgress(percent) {
@@ -762,18 +847,59 @@
     dom.progressPercent.textContent = Math.round(percent) + '%';
   }
 
-  async function streamText(msgEl, fullText) {
-    let current = '';
-    const words = fullText.split(' ');
-
-    for (let i = 0; i < words.length; i++) {
-      if (!state.isStreaming) break;
-      current += (i > 0 ? ' ' : '') + words[i];
-      updateMessageContent(msgEl, current, i < words.length - 1);
-      await sleep(15 + Math.random() * 25);
+  // Resolve the model to run. Prefer the Router Model selection; if its
+  // provider has no key configured, fall back to the Reasoning Model so the
+  // app uses whichever provider the user has actually set up (including a
+  // keyless local one).
+  function resolveModel(modelValue) {
+    for (const provider of state.providers) {
+      const match = (provider.modelList || []).find((m) => m.value === modelValue);
+      if (match) {
+        const usable = provider.keyless || !!getApiKey(provider.id);
+        return { provider: provider.id, value: match.value, usable };
+      }
     }
+    return null;
+  }
 
-    updateMessageContent(msgEl, current, false);
+  function getSelectedModel() {
+    const router = resolveModel(state.selectedRouterModel);
+    if (router && router.usable) return router;
+    const reasoning = resolveModel(state.selectedReasoningModel);
+    if (reasoning && reasoning.usable) return reasoning;
+    return null;
+  }
+
+  // Parse a fetch ReadableStream of Server-Sent Events into {event, data}.
+  async function* parseEventStream(body) {
+    const reader = body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      let sep;
+      while ((sep = buffer.indexOf('\n\n')) !== -1) {
+        const raw = buffer.slice(0, sep);
+        buffer = buffer.slice(sep + 2);
+
+        let event = 'message';
+        let dataLine = '';
+        for (const line of raw.split('\n')) {
+          if (line.startsWith('event:')) event = line.slice(6).trim();
+          else if (line.startsWith('data:')) dataLine += line.slice(5).trim();
+        }
+        if (!dataLine) continue;
+        try {
+          yield { event, data: JSON.parse(dataLine) };
+        } catch {
+          /* skip malformed frame */
+        }
+      }
+    }
   }
 
   // ============================================
@@ -828,48 +954,87 @@
   }
 
   // ============================================
-  // CHAT HISTORY
+  // CHAT HISTORY (backend-driven)
   // ============================================
-  function populateSampleHistory() {
-    const today = [
-      { title: 'Quantum computing breakthroughs 2024', id: 'chat-1' },
-      { title: 'Compare GPT-4o vs Claude 3.5', id: 'chat-2' },
-    ];
-    const yesterday = [
-      { title: 'Nuclear fusion commercial viability', id: 'chat-3' },
-      { title: 'Cloud GPU pricing comparison', id: 'chat-4' },
-    ];
-    const week = [
-      { title: 'Latest advances in robotics', id: 'chat-5' },
-      { title: 'CRISPR gene therapy updates', id: 'chat-6' },
-      { title: 'AI regulation landscape', id: 'chat-7' },
-    ];
+  async function refreshHistory() {
+    let chats = [];
+    try {
+      const res = await fetch('/api/chats');
+      if (res.ok) chats = (await res.json()).chats || [];
+    } catch {
+      return; // server unreachable — leave the sidebar as-is
+    }
 
-    renderHistory('#history-today', today);
-    renderHistory('#history-yesterday', yesterday);
-    renderHistory('#history-week', week);
+    const buckets = { today: [], yesterday: [], week: [] };
+    const startOfToday = new Date().setHours(0, 0, 0, 0);
+    const startOfYesterday = startOfToday - 86400000;
+    const startOfWeek = startOfToday - 6 * 86400000;
+
+    for (const chat of chats) {
+      if (chat.updated_at >= startOfToday) buckets.today.push(chat);
+      else if (chat.updated_at >= startOfYesterday) buckets.yesterday.push(chat);
+      else if (chat.updated_at >= startOfWeek) buckets.week.push(chat);
+    }
+
+    renderHistory('#history-today', buckets.today);
+    renderHistory('#history-yesterday', buckets.yesterday);
+    renderHistory('#history-week', buckets.week);
   }
 
   function renderHistory(containerSel, items) {
     const container = $(containerSel);
     if (!container) return;
+    container.innerHTML = '';
 
     items.forEach((item) => {
       const el = document.createElement('div');
-      el.className = 'history-item';
+      el.className = 'history-item' + (item.id === state.currentChat ? ' active' : '');
       el.dataset.chatId = item.id;
-      el.innerHTML = `
-        <span>${item.title}</span>
-        <button class="history-delete" title="Delete" onclick="event.stopPropagation(); window.__app.deleteChat('${item.id}')">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-        </button>
-      `;
-      el.addEventListener('click', () => {
-        showBackendError('Chat history loading requires backend integration. Local storage or API connection needed.');
-        closeSidebarMobile();
-      });
+      const span = document.createElement('span');
+      span.textContent = item.title;
+      el.appendChild(span);
+
+      const del = document.createElement('button');
+      del.className = 'history-delete';
+      del.title = 'Delete';
+      del.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`;
+      del.addEventListener('click', (e) => { e.stopPropagation(); deleteChat(item.id); });
+      el.appendChild(del);
+
+      el.addEventListener('click', () => { loadChat(item.id); closeSidebarMobile(); });
       container.appendChild(el);
     });
+  }
+
+  async function loadChat(chatId) {
+    if (state.isStreaming) return;
+    let chat;
+    try {
+      const res = await fetch(`/api/chats/${chatId}`);
+      if (!res.ok) throw new Error();
+      chat = (await res.json()).chat;
+    } catch {
+      showToast('Could not load that conversation.', 'error', 4000);
+      return;
+    }
+
+    // Reset the view, then replay the stored transcript and research trail.
+    newChat();
+    state.currentChat = chat.id;
+
+    for (const m of chat.messages) {
+      const el = addMessage(m.role, m.content, {});
+      if (m.role === 'assistant') {
+        (m.activities || []).forEach((a) => addActivity(a.type, a.status, a.message));
+        (m.sources || []).forEach((s) => addSource(s.url, s.title));
+      }
+      void el;
+    }
+    if (chat.messages.some((m) => m.role === 'assistant' && (m.sources?.length || m.activities?.length))) {
+      toggleResearchPanel(true);
+    }
+
+    $$('.history-item').forEach((item) => item.classList.toggle('active', item.dataset.chatId === chatId));
   }
 
   // ============================================
@@ -901,146 +1066,10 @@
     }, duration);
   }
 
-  function showBackendError(detail) {
-    showToast(
-      `Backend not integrated \u2014 ${detail || 'This feature requires server-side implementation.'}`,
-      'error',
-      5000
-    );
+  function showFeatureUnavailable(detail) {
+    showToast(detail || 'That feature isn\u2019t available yet.', 'info', 4000);
   }
 
-  // ============================================
-  // MOCK DATA GENERATORS
-  // ============================================
-  function generateMockSources(query, count = 5) {
-    const domains = [
-      { domain: 'arxiv.org', prefix: 'https://arxiv.org/abs/' },
-      { domain: 'nature.com', prefix: 'https://www.nature.com/articles/' },
-      { domain: 'techcrunch.com', prefix: 'https://techcrunch.com/2024/' },
-      { domain: 'wired.com', prefix: 'https://www.wired.com/story/' },
-      { domain: 'ieee.org', prefix: 'https://spectrum.ieee.org/' },
-      { domain: 'mit.edu', prefix: 'https://news.mit.edu/2024/' },
-      { domain: 'stanford.edu', prefix: 'https://hai.stanford.edu/news/' },
-      { domain: 'reuters.com', prefix: 'https://www.reuters.com/technology/' },
-    ];
-
-    const keywords = query.toLowerCase().split(' ').filter((w) => w.length > 3).slice(0, 3);
-
-    return domains.slice(0, count).map((d, i) => ({
-      url: `${d.prefix}${keywords.join('-')}-${i + 1}`,
-      title: `${capitalize(keywords.join(' '))} \u2014 ${['Latest Research', 'Comprehensive Analysis', 'Expert Review', 'Breaking Developments', 'In-Depth Study'][i % 5]} | ${d.domain}`,
-    }));
-  }
-
-  function generateMockResponse(query) {
-    return `Based on my search and analysis, here's what I found about **${query}**:
-
-**Key Findings:**
-
-1. **Recent Developments** \u2014 The landscape has seen significant advancement over the past year, with multiple research groups publishing breakthrough results. Several key papers highlight novel approaches that challenge conventional understanding.
-
-2. **Technical Analysis** \u2014 Current state-of-the-art methods leverage a combination of advanced algorithms and large-scale data processing. The most promising approaches show a **3-5x improvement** in efficiency compared to previous baselines.
-
-3. **Industry Impact** \u2014 Major technology companies have invested heavily in this area, with estimated R&D spending exceeding **$2.4 billion** globally. The commercial applications are rapidly expanding beyond initial use cases.
-
-**Notable Sources:**
-- Research papers from ArXiv and Nature confirm the accelerating pace of innovation
-- Expert interviews indicate a consensus on the transformative potential
-- Market analysis suggests strong growth trajectory through 2025-2027
-
-**Limitations & Considerations:**
-- Current benchmarks may not fully capture real-world performance
-- Scalability remains an open challenge for several approaches
-- Ethical and regulatory frameworks are still evolving
-
-Would you like me to dive deeper into any specific aspect of this analysis, or shall I extract more detailed data from specific sources?`;
-  }
-
-  function generateDeepResearchResponse(query) {
-    return `# Comprehensive Deep Research Analysis
-
-## ${query}
-
-### Executive Summary
-
-After conducting an extensive multi-depth analysis spanning **${state.sources.length} sources** across academic papers, industry reports, and expert commentary, this report presents a comprehensive synthesis of the current state of knowledge.
-
----
-
-### 1. Background & Context
-
-The field has undergone a fundamental transformation over the past 18-24 months. What was once considered a theoretical possibility has rapidly materialized into practical applications with measurable real-world impact. The convergence of three key factors \u2014 advances in computational capability, availability of large-scale datasets, and algorithmic innovations \u2014 has created an unprecedented acceleration curve.
-
-### 2. Current State of the Art
-
-**2.1 Technical Landscape**
-
-The most significant technical developments include:
-
-- **Architecture Innovations** \u2014 Novel approaches have demonstrated **40-60% improvements** in efficiency while maintaining or exceeding previous accuracy benchmarks. The shift toward modular, composable architectures has enabled rapid iteration and customization.
-
-- **Scaling Properties** \u2014 Research groups at Stanford, MIT, and DeepMind have independently confirmed that current methods exhibit favorable scaling laws, suggesting that continued investment in compute will yield proportional improvements in capability.
-
-- **Integration Capabilities** \u2014 The ecosystem has matured significantly, with robust tooling and standardized interfaces enabling seamless integration with existing workflows and infrastructure.
-
-**2.2 Key Players & Contributions**
-
-| Organization | Key Contribution | Impact |
-|---|---|---|
-| DeepMind | Foundational architectures | High |
-| OpenAI | Scaling & alignment | Very High |
-| Anthropic | Safety frameworks | High |
-| Academic Labs | Theoretical foundations | Critical |
-
-### 3. Market & Industry Analysis
-
-The total addressable market is projected to reach **$47.2 billion by 2027**, growing at a CAGR of 38.4%. Key verticals driving adoption include healthcare (28%), financial services (22%), and autonomous systems (18%).
-
-Investment trends show a clear pattern of consolidation, with larger players acquiring specialized startups to accelerate their capabilities. The past year alone saw **$12.8 billion** in M&A activity within this sector.
-
-### 4. Challenges & Open Questions
-
-Despite remarkable progress, several significant challenges remain:
-
-1. **Reproducibility** \u2014 Approximately 34% of published results lack sufficient detail for independent verification
-2. **Energy Consumption** \u2014 Current methods require substantial computational resources, raising sustainability concerns
-3. **Regulatory Uncertainty** \u2014 The evolving regulatory landscape creates planning challenges for organizations
-4. **Talent Gap** \u2014 Demand for skilled practitioners significantly outpaces supply
-
-### 5. Future Outlook
-
-Based on current trajectories and expert consensus, we project:
-
-- **Short-term (6-12 months)** \u2014 Incremental improvements in existing methods, broader adoption in enterprise settings
-- **Medium-term (1-3 years)** \u2014 Breakthrough capabilities in reasoning and planning, new application domains
-- **Long-term (3-5+ years)** \u2014 Potential paradigm shifts that could fundamentally alter the competitive landscape
-
-### 6. Recommendations
-
-For stakeholders looking to engage with this domain, we recommend:
-
-1. **Start with well-defined use cases** that have clear ROI metrics
-2. **Invest in data infrastructure** as the foundation for future capabilities
-3. **Build internal expertise** while maintaining strategic advisor relationships
-4. **Monitor regulatory developments** and engage with policy discussions proactively
-5. **Adopt an iterative approach** that allows for rapid learning and adjustment
-
----
-
-*This analysis was synthesized from ${state.sources.length} sources across ${state.activities.filter((a) => a.type === 'search').length} search queries and ${state.activities.filter((a) => a.type === 'extract').length} data extractions. For the most current information, consider verifying key claims against primary sources.*`;
-  }
-
-  function getSubTopic(query, depth) {
-    const subtopics = [
-      query,
-      `${query} recent developments 2024`,
-      `${query} technical analysis and benchmarks`,
-      `${query} industry impact and market size`,
-      `${query} future outlook and expert predictions`,
-      `${query} challenges and limitations`,
-    ];
-    return subtopics[depth % subtopics.length];
-  }
 
   // ============================================
   // SEND MESSAGE
@@ -1055,43 +1084,13 @@ For stakeholders looking to engage with this domain, we recommend:
     dom.chatInput.style.height = 'auto';
     dom.btnSend.disabled = true;
 
-    addToHistory(text);
-
-    showToast('Running simulated response \u2014 Backend system not integrated. Connect your AI provider to enable real responses.', 'info', 6000);
-
-    simulateResponse(text);
-  }
-
-  function addToHistory(text) {
-    const title = text.length > 40 ? text.slice(0, 40) + '...' : text;
-    const el = document.createElement('div');
-    el.className = 'history-item active';
-    const id = 'chat-' + Date.now();
-    el.dataset.chatId = id;
-    el.innerHTML = `
-      <span>${title}</span>
-      <button class="history-delete" title="Delete" onclick="event.stopPropagation(); window.__app.deleteChat('${id}')">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-      </button>
-    `;
-
-    $$('.history-item').forEach((item) => item.classList.remove('active'));
-
-    const todayContainer = $('#history-today');
-    todayContainer.insertBefore(el, todayContainer.firstChild);
+    runResearch(text);
   }
 
   function stopStreaming() {
-    state.isStreaming = false;
-    dom.btnSend.style.display = 'flex';
-    dom.btnStop.style.display = 'none';
-    dom.btnSend.disabled = dom.chatInput.value.trim().length === 0;
-
-    $$('.streaming-cursor').forEach((el) => {
-      el.classList.remove('streaming-cursor');
-    });
-
+    if (state.abortController) state.abortController.abort();
     $$('.tool-call').forEach((el) => el.remove());
+    finishStreaming();
   }
 
   function newChat() {
@@ -1128,14 +1127,6 @@ For stakeholders looking to engage with this domain, we recommend:
   // ============================================
   // UTILITY
   // ============================================
-  function sleep(ms) {
-    return new Promise((resolve) => setTimeout(resolve, ms));
-  }
-
-  function capitalize(str) {
-    return str.replace(/\b\w/g, (c) => c.toUpperCase());
-  }
-
   function copyMessage(btn) {
     const msgBody = btn.closest('.message-body');
     const content = msgBody?.querySelector('.message-content')?.textContent || '';
@@ -1146,13 +1137,18 @@ For stakeholders looking to engage with this domain, we recommend:
     });
   }
 
-  function deleteChat(chatId) {
-    showBackendError('Chat deletion requires backend integration. Database connection needed.');
+  async function deleteChat(chatId) {
     const el = $(`.history-item[data-chat-id="${chatId}"]`);
-    if (el) {
-      el.style.opacity = '0.5';
-      setTimeout(() => el.style.opacity = '1', 1500);
+    if (el) el.style.opacity = '0.4';
+    try {
+      await fetch(`/api/chats/${chatId}`, { method: 'DELETE' });
+    } catch {
+      showToast('Could not delete the conversation.', 'error', 4000);
+      if (el) el.style.opacity = '1';
+      return;
     }
+    if (chatId === state.currentChat) newChat();
+    refreshHistory();
   }
 
   // ============================================
@@ -1220,7 +1216,7 @@ For stakeholders looking to engage with this domain, we recommend:
 
     // Attach button
     $('#btn-attach')?.addEventListener('click', () => {
-      showBackendError('File upload requires storage backend integration.');
+      showFeatureUnavailable('File attachments aren\u2019t supported yet.');
     });
 
     // Suggested actions
@@ -1274,7 +1270,7 @@ For stakeholders looking to engage with this domain, we recommend:
   window.__app = {
     copyMessage,
     deleteChat,
-    showBackendError,
+    showFeatureUnavailable,
   };
 
   // ============================================
