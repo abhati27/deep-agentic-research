@@ -37,7 +37,7 @@ async function quickSearch({ query, model, tavilyKey, emit, signal }) {
     emit('activity', {
       type: 'search',
       status: 'error',
-      message: 'No search key set — answering directly from the model without web sources.',
+      message: 'No search key set. Answering directly from the model, without web sources.',
     });
   }
 

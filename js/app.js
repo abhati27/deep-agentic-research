@@ -112,7 +112,7 @@
       name: 'Local (Ollama)',
       logo: 'OL',
       logoClass: 'ollama',
-      placeholder: 'No key needed — run ollama serve',
+      placeholder: 'No key needed. Run ollama serve',
       keyless: true,
       models: 'Any locally pulled model',
       modelList: [
@@ -609,7 +609,7 @@
       <div class="message-avatar">${avatarIcon}</div>
       <div class="message-body">
         <div class="message-role">${roleName}</div>
-        <div class="${contentClass}">${formatContent(content)}</div>
+        <div class="${contentClass}">${role === 'user' ? formatContent(content) : ''}</div>
         ${role === 'assistant' ? `
         <div class="message-actions">
           <button class="message-action-btn" title="Copy" onclick="window.__app.copyMessage(this)">
@@ -627,6 +627,9 @@
     `;
 
     dom.messagesList.appendChild(msg);
+    if (role === 'assistant') {
+      renderAssistantContent(msg.querySelector('.message-content'), content, !!options.streaming);
+    }
     scrollToBottom();
     state.messages.push({ role, content });
     return msg;
@@ -635,10 +638,66 @@
   function updateMessageContent(msgEl, content, streaming = false) {
     const contentEl = msgEl.querySelector('.message-content');
     if (contentEl) {
-      contentEl.innerHTML = formatContent(content);
+      renderAssistantContent(contentEl, content, streaming);
       contentEl.className = streaming ? 'message-content streaming-cursor' : 'message-content';
     }
     scrollToBottom();
+  }
+
+  // Some models (reasoning models especially) narrate their thinking inside
+  // <think>…</think> before the actual answer. Pull that out so it can live in
+  // a collapsible block instead of cluttering the response.
+  function splitReasoning(text) {
+    const open = text.match(/<(think|thinking)>/i);
+    if (!open) return { reasoning: '', answer: text };
+
+    const tag = open[1];
+    const start = open.index;
+    const rest = text.slice(start + open[0].length);
+    const closeRe = new RegExp(`</${tag}>`, 'i');
+    const closeAt = rest.search(closeRe);
+
+    if (closeAt === -1) {
+      // Still streaming inside the thinking block.
+      return { reasoning: rest.trim(), answer: text.slice(0, start).trim() };
+    }
+    const reasoning = rest.slice(0, closeAt);
+    const after = rest.slice(closeAt).replace(closeRe, '');
+    return { reasoning: reasoning.trim(), answer: (text.slice(0, start) + after).trim() };
+  }
+
+  // Renders an assistant turn into a stable two-part structure (a collapsible
+  // reasoning block + the answer) so the DOM can be updated in place on every
+  // streamed token without losing the reader's expand/collapse state.
+  function renderAssistantContent(contentEl, text, streaming) {
+    const { reasoning, answer } = splitReasoning(text);
+
+    let answerBody = contentEl.querySelector(':scope > .answer-body');
+    let details = contentEl.querySelector(':scope > .reasoning-block');
+    if (!answerBody) {
+      contentEl.innerHTML = '';
+      details = document.createElement('details');
+      details.className = 'reasoning-block';
+      details.innerHTML =
+        '<summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.663 17h4.673M12 3v1M12 3a6 6 0 0 0-3.6 10.8c.6.45.9 1.2.9 1.95V16h5.4v-.25c0-.75.3-1.5.9-1.95A6 6 0 0 0 12 3z"/></svg><span>Model reasoning</span></summary><div class="reasoning-body"></div>';
+      answerBody = document.createElement('div');
+      answerBody.className = 'answer-body';
+      contentEl.appendChild(details);
+      contentEl.appendChild(answerBody);
+    }
+
+    if (reasoning) {
+      details.style.display = '';
+      details.querySelector('.reasoning-body').textContent = reasoning;
+      // Keep it open while the thinking is streaming and nothing else has
+      // arrived yet; tuck it away once the answer lands or the turn finishes.
+      if (streaming && !answer) details.open = true;
+      else if (!streaming) details.open = false;
+    } else {
+      details.style.display = 'none';
+    }
+
+    answerBody.innerHTML = formatContent(answer);
   }
 
   // Compact Markdown renderer. Model output is untrusted, so everything is
@@ -657,9 +716,36 @@
       .replace(/`([^`]+)`/g, '<code>$1</code>')
       .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
       .replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>')
-      // [text](http…) — only http(s) links, rendered safely in a new tab.
+      // [text](http…): only http(s) links, rendered safely in a new tab.
       .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
-        '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+        '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+      // [1], [2]… become clickable chips that jump to the matching source.
+      .replace(/\[(\d{1,3})\]/g,
+        '<sup class="citation" data-ref="$1" role="button" tabindex="0" title="Jump to source $1">$1</sup>');
+  }
+
+  // Parse a GitHub-style pipe table starting at lines[i]; returns HTML and how
+  // many lines were consumed, or null if it isn't a table.
+  function parseTable(lines, i) {
+    const header = lines[i];
+    const divider = lines[i + 1];
+    if (!header || !/\|/.test(header)) return null;
+    if (!divider || !/^\s*\|?[\s:|-]+\|?\s*$/.test(divider) || !/-/.test(divider)) return null;
+
+    const cells = (row) => row.replace(/^\s*\|/, '').replace(/\|\s*$/, '').split('|').map((c) => c.trim());
+    const heads = cells(header);
+    const rows = [];
+    let n = i + 2;
+    while (n < lines.length && /\|/.test(lines[n]) && lines[n].trim() !== '') {
+      rows.push(cells(lines[n]));
+      n++;
+    }
+
+    const thead = `<thead><tr>${heads.map((h) => `<th>${renderInline(h)}</th>`).join('')}</tr></thead>`;
+    const tbody = `<tbody>${rows
+      .map((r) => `<tr>${r.map((c) => `<td>${renderInline(c)}</td>`).join('')}</tr>`)
+      .join('')}</tbody>`;
+    return { html: `<div class="table-wrap"><table>${thead}${tbody}</table></div>`, consumed: n - i };
   }
 
   function formatContent(text) {
@@ -673,7 +759,8 @@
       if (listType) { html.push(`</${listType}>`); listType = null; }
     };
 
-    for (const line of lines) {
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
       const fence = line.match(/^```/);
       if (fence) {
         if (inCode) { html.push(`<pre><code>${escapeHtml(codeBuf.join('\n'))}</code></pre>`); codeBuf = []; inCode = false; }
@@ -681,6 +768,11 @@
         continue;
       }
       if (inCode) { codeBuf.push(line); continue; }
+
+      if (/\|/.test(line)) {
+        const table = parseTable(lines, i);
+        if (table) { closeList(); html.push(table.html); i += table.consumed - 1; continue; }
+      }
 
       const heading = line.match(/^(#{1,6})\s+(.*)$/);
       if (heading) { closeList(); const l = heading[1].length; html.push(`<h${l}>${renderInline(heading[2])}</h${l}>`); continue; }
@@ -929,8 +1021,13 @@
   }
 
   function addSource(url, title) {
+    // Number sources in discovery order so inline citations ([1], [2]…) line
+    // up with the reference list.
+    const index = state.sources.length + 1;
+
     const item = document.createElement('div');
     item.className = 'source-item';
+    item.dataset.index = String(index);
 
     let hostname = 'unknown';
     try { hostname = new URL(url).hostname; } catch (e) {}
@@ -938,19 +1035,36 @@
     const favicon = `https://www.google.com/s2/favicons?domain=${hostname}&sz=32`;
 
     item.innerHTML = `
-      <a href="${url}" target="_blank" rel="noopener noreferrer" class="source-title">${title}</a>
-      <div class="source-domain">
-        <img src="${favicon}" alt="" class="source-favicon" onerror="this.style.display='none'">
-        <span>${hostname}</span>
+      <div class="source-index">${index}</div>
+      <div class="source-main">
+        <a href="${url}" target="_blank" rel="noopener noreferrer" class="source-title">${title}</a>
+        <div class="source-domain">
+          <img src="${favicon}" alt="" class="source-favicon" onerror="this.style.display='none'">
+          <span>${hostname}</span>
+        </div>
       </div>
     `;
 
     const emptyState = dom.sourcesFeed.querySelector('.sources-empty');
     if (emptyState) emptyState.remove();
 
-    dom.sourcesFeed.insertBefore(item, dom.sourcesFeed.firstChild);
+    dom.sourcesFeed.appendChild(item);
     state.sources.push({ url, title });
     dom.sourcesCount.textContent = state.sources.length;
+  }
+
+  // Clicking an inline citation opens the Sources tab and flashes the matching
+  // reference.
+  function focusSource(index) {
+    toggleResearchPanel(true);
+    $('#tab-sources')?.click();
+    const item = dom.sourcesFeed.querySelector(`.source-item[data-index="${index}"]`);
+    if (!item) return;
+    item.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    item.classList.remove('source-flash');
+    // Re-trigger the animation.
+    void item.offsetWidth;
+    item.classList.add('source-flash');
   }
 
   // ============================================
@@ -1129,7 +1243,9 @@
   // ============================================
   function copyMessage(btn) {
     const msgBody = btn.closest('.message-body');
-    const content = msgBody?.querySelector('.message-content')?.textContent || '';
+    // Copy just the answer, not the collapsed reasoning.
+    const answer = msgBody?.querySelector('.answer-body');
+    const content = (answer || msgBody?.querySelector('.message-content'))?.textContent || '';
     navigator.clipboard.writeText(content).then(() => {
       showToast('Copied to clipboard!', 'success', 2000);
     }).catch(() => {
@@ -1155,6 +1271,18 @@
   // EVENT LISTENERS
   // ============================================
   function setupEventListeners() {
+    // Inline citation clicks (delegated) — jump to the cited source.
+    dom.messagesList?.addEventListener('click', (e) => {
+      const cite = e.target.closest('.citation');
+      if (cite) focusSource(cite.dataset.ref);
+    });
+    dom.messagesList?.addEventListener('keydown', (e) => {
+      if ((e.key === 'Enter' || e.key === ' ') && e.target.classList?.contains('citation')) {
+        e.preventDefault();
+        focusSource(e.target.dataset.ref);
+      }
+    });
+
     // Sidebar toggle
     $('#btn-sidebar-toggle')?.addEventListener('click', toggleSidebar);
     dom.sidebarOverlay?.addEventListener('click', closeSidebarMobile);

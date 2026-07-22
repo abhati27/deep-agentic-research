@@ -360,6 +360,100 @@
   font-style: italic;
 }
 
+.message-content table { display: block; }
+.table-wrap {
+  overflow-x: auto;
+  margin: var(--space-3) 0;
+  border-radius: var(--radius-md);
+}
+.table-wrap table { margin: 0; }
+.message-content tbody tr:nth-child(even) td { background: var(--bg-secondary); }
+
+/* --- Collapsible model reasoning --- */
+.reasoning-block {
+  margin-bottom: var(--space-3);
+  border: 1px solid var(--border-secondary);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  overflow: hidden;
+}
+
+.reasoning-block > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+  transition: color var(--transition-fast), background var(--transition-fast);
+}
+
+.reasoning-block > summary::-webkit-details-marker { display: none; }
+.reasoning-block > summary:hover { color: var(--text-secondary); background: var(--bg-tertiary); }
+
+.reasoning-block > summary svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  color: var(--accent-primary);
+}
+
+.reasoning-block > summary::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin-left: auto;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform var(--transition-fast);
+}
+.reasoning-block[open] > summary::after { transform: rotate(45deg); }
+
+.reasoning-body {
+  padding: var(--space-1) var(--space-4) var(--space-3) calc(var(--space-4) + 8px);
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--text-tertiary);
+  white-space: pre-wrap;
+  border-top: 1px solid var(--border-subtle);
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+/* --- Inline citations --- */
+.citation {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  margin: 0 1px;
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  vertical-align: super;
+  color: var(--accent-primary);
+  background: var(--accent-primary-subtle);
+  border-radius: var(--radius-full);
+  cursor: pointer;
+  text-decoration: none;
+  transition: all var(--transition-fast);
+}
+.citation:hover,
+.citation:focus-visible {
+  color: #fff;
+  background: var(--accent-primary);
+  outline: none;
+  transform: translateY(-1px);
+}
+
 /* ============================================
    MODAL
    ============================================ */
