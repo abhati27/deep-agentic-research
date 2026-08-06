@@ -47,7 +47,7 @@ It talks to whatever model you point it at: OpenAI, Google Gemini, Anthropic, De
 
 ## How it works
 
-Deep Research runs an iterative loop. Search mode is the single-pass version of the same pipeline.
+The research agent is a [LangGraph](https://langchain-ai.github.io/langgraphjs/) state machine. Deep Research walks the loop below until the open questions run out or it hits the depth limit; Search mode is the single-pass version of the same graph.
 
 ```mermaid
 graph LR
@@ -66,7 +66,7 @@ graph LR
     style I fill:#8b5cf6,color:#fff
 ```
 
-The backend streams five kinds of events to the browser as this runs: `activity` (what the agent is doing), `source` (a page it found), `progress` (how deep it is), `text-delta` (the answer, token by token), and `done`.
+Each box is a node in the graph. Nodes read their tools and the live `emit` callback from the graph's config, so as the machine runs it streams five kinds of events to the browser: `activity` (what the agent is doing), `source` (a page it found), `progress` (how deep it is), `text-delta` (the answer, token by token), and `done`.
 
 ## Quick start
 
@@ -91,6 +91,31 @@ ollama pull llama3.1        # or any model you like
 ```
 
 Then pick **Local (Ollama)** in the model menu. Search mode works with just a model. Deep Research additionally needs a web-search key (below).
+
+## Deploy
+
+The app is host-agnostic. It reads `$PORT` from the environment and needs no server-side secrets, since visitors can add their own provider and Tavily keys in the Settings panel.
+
+### Render (one click)
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/abhati27/deep-agentic-research)
+
+This uses the bundled [`render.yaml`](render.yaml) blueprint: a free web service with a health check at `/api/health`. Sign in to Render, pick this repo, and choose the branch to deploy. First boot takes a minute, and the free tier sleeps after inactivity, so the next visit cold-starts.
+
+### Docker (Fly.io, Railway, Cloud Run, and friends)
+
+A [`Dockerfile`](Dockerfile) is included:
+
+```bash
+docker build -t deep-agentic-research .
+docker run -p 3000:3000 deep-agentic-research
+```
+
+### Good to know
+
+- **Bring your own key.** The deployed app runs with no keys set; each visitor configures their own in Settings. To provide shared defaults, set the provider and `TAVILY_API_KEY` env vars on the host.
+- **Local models are local.** Ollama needs an Ollama server the app can reach, so the Local option isn't available on a typical cloud host. Use a hosted provider there.
+- **History is ephemeral on free tiers.** SQLite lives on the instance disk, which most free plans wipe on redeploy. That's fine for a demo. Attach a persistent volume for durable history.
 
 ## Configuration
 
@@ -136,9 +161,10 @@ deep-agentic-research/
 ├── server/
 │   ├── index.js            Express entry point
 │   ├── ai/providers.js     One router over OpenAI / Anthropic / Gemini / local
+│   ├── graph/
+│   │   └── research-graph.js  The agentic loop, as a LangGraph state machine
 │   ├── tools/
-│   │   ├── search.js       Web search and extraction (Tavily)
-│   │   └── deep-research.js The agentic loop
+│   │   └── search.js       Web search and extraction (Tavily)
 │   ├── routes/
 │   │   ├── chat.js         POST /api/chat, streamed over SSE
 │   │   └── chats.js        History CRUD
@@ -164,6 +190,7 @@ deep-agentic-research/
 | Frontend | Vanilla HTML, CSS, JavaScript (no framework, no bundler) |
 | Type & fonts | Inter and JetBrains Mono |
 | Backend | Node.js and Express |
+| Agent orchestration | LangGraph.js (`@langchain/langgraph`) |
 | Model access | Native `fetch` to each provider (OpenAI-compatible, Anthropic Messages, Gemini) |
 | Web search | Tavily |
 | Storage | SQLite via `better-sqlite3` |

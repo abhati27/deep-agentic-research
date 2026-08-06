@@ -1,0 +1,31 @@
+# Render Blueprint. Deploy with one click from the README button, or point
+# Render at this repo and it will pick this file up automatically.
+#
+# The app works without any server-side keys: each visitor can add their own
+# provider and Tavily keys in the in-app Settings panel. The env vars below are
+# optional server-side defaults (leave them blank to run bring-your-own-key).
+services:
+  - type: web
+    name: deep-agentic-research
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22.14.0
+      - key: TAVILY_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: GOOGLE_API_KEY
+        sync: false
+      - key: DEEPSEEK_API_KEY
+        sync: false
+      - key: TOGETHER_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
