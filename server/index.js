@@ -15,7 +15,7 @@ const ROOT = resolve(__dirname, '..');
 const PORT = Number(process.env.PORT) || 3000;
 const DB_PATH = process.env.DATABASE_PATH || join(ROOT, 'data', 'research.db');
 
-initDb(DB_PATH);
+await initDb(DB_PATH);
 
 const app = express();
 app.use(express.json({ limit: '1mb' }));

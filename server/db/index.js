@@ -1,11 +1,10 @@
 // SQLite-backed persistence for chats, messages, and the research trail
 // (activities + sources) so a conversation can be replayed after a reload.
 //
-// The connection is created lazily and, if it can't be opened for any reason,
-// the app degrades to an in-memory no-op store rather than failing to boot —
-// history simply won't persist.
+// The connection is created lazily and, if it can't be opened for any reason
+// (including a host where the native module won't load), the app degrades to a
+// no-op store rather than failing to boot. History simply won't persist.
 
-import Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -47,8 +46,11 @@ const SCHEMA = `
 
 let db = null;
 
-export function initDb(path) {
+export async function initDb(path) {
   try {
+    // Imported dynamically so a host that can't load the native binding still
+    // boots (with persistence disabled) instead of crashing at startup.
+    const { default: Database } = await import('better-sqlite3');
     mkdirSync(dirname(path), { recursive: true });
     db = new Database(path);
     db.pragma('journal_mode = WAL');

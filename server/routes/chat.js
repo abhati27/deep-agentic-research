@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { createStream } from '../lib/sse.js';
-import { runResearch, ResearchError } from '../tools/deep-research.js';
+import { runResearch, ResearchError } from '../graph/research-graph.js';
 import { completeText, ProviderError } from '../ai/providers.js';
 import * as db from '../db/index.js';
 
