@@ -6,7 +6,7 @@ const TAVILY_ENDPOINT = 'https://api.tavily.com/search';
 
 // Cap how much extracted text we keep per source. Long pages otherwise blow
 // the model's context budget and add little over the first few thousand chars.
-const MAX_CONTENT_CHARS = 3000;
+const MAX_CONTENT_CHARS = 1500;
 
 export function hasSearch(apiKey) {
   return Boolean(apiKey);

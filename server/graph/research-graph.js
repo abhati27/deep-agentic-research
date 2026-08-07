@@ -256,10 +256,16 @@ async function synthesize(query, learnings, sources, model, emit, signal, style)
       : 'You answer questions clearly and concisely in Markdown, grounded in the provided sources. ' +
         'Cite sources inline with bracketed numbers like [1]. Do not invent facts or citations.';
 
+  // Keep the synthesis prompt small so it stays under free-tier per-minute
+  // token limits. In deep research the learnings are already a short digest;
+  // in search mode we cap how much raw source text goes in.
   const context = learnings.length
     ? `Findings:\n- ${learnings.join('\n- ')}\n\nSources:\n${numbered}`
     : sources.length
-    ? `Sources:\n${sources.map((s, i) => `[${i + 1}] ${s.title}\n${s.content}`).join('\n\n')}`
+    ? `Sources:\n${sources
+        .slice(0, 6)
+        .map((s, i) => `[${i + 1}] ${s.title}\n${s.content.slice(0, 1200)}`)
+        .join('\n\n')}`
     : 'No web sources were available; answer from your own knowledge and say so briefly.';
 
   let text = '';

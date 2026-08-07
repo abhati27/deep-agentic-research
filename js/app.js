@@ -266,7 +266,7 @@
   // default model from a host-backed provider.
   function applyServerDefaults() {
     if (!state.serverProviders.length || getSelectedModel()) return;
-    const order = ['groq', 'google', 'openai', 'anthropic', 'openrouter', 'deepseek', 'together'];
+    const order = ['google', 'groq', 'openai', 'anthropic', 'openrouter', 'deepseek', 'together'];
     for (const id of order.filter((p) => state.serverProviders.includes(p))) {
       const provider = state.providers.find((p) => p.id === id);
       const model = (provider?.modelList || []).find((m) => m.type === 'router') || provider?.modelList?.[0];

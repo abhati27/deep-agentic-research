@@ -60,12 +60,20 @@ async function fetchWithRetry(url, options, retries = 2) {
       continue;
     }
     if (RETRYABLE_STATUS.has(res.status) && attempt < retries) {
+      // Respect a Retry-After hint (seconds) when present, capped so we never
+      // hang too long; otherwise use exponential backoff.
+      const retryAfter = Number(res.headers.get('retry-after'));
+      const delay =
+        Number.isFinite(retryAfter) && retryAfter > 0
+          ? Math.min(retryAfter * 1000 + 500, 13000)
+          : backoffDelay(attempt);
       try {
         await res.text(); // release the connection before retrying
       } catch {
         /* ignore */
       }
-      await wait(backoffDelay(attempt++), options.signal);
+      await wait(delay, options.signal);
+      attempt++;
       continue;
     }
     return res;
@@ -174,16 +182,16 @@ async function* streamAnthropic({ provider, model, apiKey, system, messages, sig
   }
 }
 
-// Gemini's streaming endpoint returns a JSON array rather than SSE, which is
-// awkward to consume incrementally. A single non-streaming call is simpler and
-// the research loop chunks the text on the client side anyway.
+// Gemini via its streaming endpoint (SSE). Thinking models can take a while to
+// finish a full response, so streaming keeps tokens flowing instead of blocking
+// on one long non-streaming call.
 async function* streamGoogle({ provider, model, apiKey, system, messages, signal }) {
   const contents = messages.map((m) => ({
     role: m.role === 'assistant' ? 'model' : 'user',
     parts: [{ text: m.content }],
   }));
   const res = await fetchWithRetry(
-    `${provider.baseUrl}/models/${encodeURIComponent(model)}:generateContent?key=${apiKey}`,
+    `${provider.baseUrl}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse&key=${apiKey}`,
     {
       method: 'POST',
       signal,
@@ -197,9 +205,19 @@ async function* streamGoogle({ provider, model, apiKey, system, messages, signal
 
   if (!res.ok) throw await httpError(res, provider.label);
 
-  const json = await res.json();
-  const text = json.candidates?.[0]?.content?.parts?.map((p) => p.text).join('') || '';
-  if (text) yield text;
+  for await (const data of readSse(res, signal)) {
+    if (data === '[DONE]') return;
+    let parsed;
+    try {
+      parsed = JSON.parse(data);
+    } catch {
+      continue;
+    }
+    const parts = parsed.candidates?.[0]?.content?.parts || [];
+    for (const p of parts) {
+      if (p.text) yield p.text;
+    }
+  }
 }
 
 const STREAMERS = {
