@@ -48,10 +48,10 @@
       logo: 'G',
       logoClass: 'google',
       placeholder: 'AIza...',
-      models: 'Gemini 2.5 Pro, Gemini 2.5 Flash',
+      models: 'Gemini 3.6 Flash, Gemini 2.5 Pro',
       modelList: [
+        { value: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash', type: 'router' },
         { value: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', type: 'router' },
-        { value: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', type: 'router' },
       ],
       removable: false,
     },
@@ -108,6 +108,19 @@
       removable: false,
     },
     {
+      id: 'groq',
+      name: 'Groq',
+      logo: 'GQ',
+      logoClass: 'groq',
+      placeholder: 'gsk_...',
+      models: 'Llama 3.3 70B, Llama 3.1 8B (very fast)',
+      modelList: [
+        { value: 'llama-3.3-70b-versatile', label: 'Llama 3.3 70B (Groq)', type: 'router' },
+        { value: 'llama-3.1-8b-instant', label: 'Llama 3.1 8B (Groq)', type: 'router' },
+      ],
+      removable: false,
+    },
+    {
       id: 'ollama',
       name: 'Local (Ollama)',
       logo: 'OL',
@@ -156,6 +169,8 @@
     abortController: null,
     serverProviders: [], // providers the host has keys for (usable without a client key)
     serverSearch: false, // host has a Tavily key
+    freeRemaining: null, // free messages left on host keys (null = unlimited / own key)
+    freeLimit: null,
   };
 
   // ============================================
@@ -215,18 +230,43 @@
       const cfg = await res.json();
       state.serverProviders = Array.isArray(cfg.serverProviders) ? cfg.serverProviders : [];
       state.serverSearch = !!cfg.search;
+      state.freeLimit = cfg.freeLimit ?? null;
+      state.freeRemaining = cfg.freeRemaining ?? null;
     } catch {
       return;
     }
     applyServerDefaults();
     rebuildModelDropdowns();
+    updateFreeQuota();
+  }
+
+  // Show a small "N free messages left" note when the visitor is relying on a
+  // host-provided key (they haven't set their own for the selected provider).
+  function updateFreeQuota() {
+    const el = $('#free-quota');
+    if (!el) return;
+    const selected = getSelectedModel();
+    const usingOwnKey = selected && getApiKey(selected.provider);
+    const show = state.freeRemaining !== null && !usingOwnKey && state.serverProviders.length > 0;
+    if (!show) {
+      el.style.display = 'none';
+      return;
+    }
+    el.style.display = '';
+    if (state.freeRemaining > 0) {
+      el.classList.remove('exhausted');
+      el.textContent = `${state.freeRemaining} free ${state.freeRemaining === 1 ? 'message' : 'messages'} left`;
+    } else {
+      el.classList.add('exhausted');
+      el.textContent = 'Free messages used — add your own key in Settings';
+    }
   }
 
   // If nothing usable is selected but the host provides a key, pick a sensible
   // default model from a host-backed provider.
   function applyServerDefaults() {
     if (!state.serverProviders.length || getSelectedModel()) return;
-    const order = ['google', 'openai', 'anthropic', 'openrouter', 'deepseek', 'together'];
+    const order = ['groq', 'google', 'openai', 'anthropic', 'openrouter', 'deepseek', 'together'];
     for (const id of order.filter((p) => state.serverProviders.includes(p))) {
       const provider = state.providers.find((p) => p.id === id);
       const model = (provider?.modelList || []).find((m) => m.type === 'router') || provider?.modelList?.[0];
@@ -321,6 +361,7 @@
     dom.settingsModal.classList.remove('open');
     document.body.style.overflow = '';
     rebuildModelDropdowns();
+    updateFreeQuota();
     showToast('API key settings saved.', 'success', 2000);
   }
 
@@ -493,6 +534,7 @@
         dropdown.classList.remove('open');
 
         if (onSelect) onSelect(value, label);
+        updateFreeQuota();
 
         // Check if provider is configured
         const provider = state.providers.find((p) => (p.modelList || []).some((m) => m.value === value));
@@ -921,6 +963,10 @@
 
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
+        if (res.status === 429 && err.limitReached) {
+          state.freeRemaining = 0;
+          updateFreeQuota();
+        }
         throw new Error(err.error || `Request failed (${res.status})`);
       }
 
@@ -928,6 +974,10 @@
         switch (event) {
           case 'start':
             state.currentChat = data.chatId;
+            if (data.freeRemaining !== null && data.freeRemaining !== undefined) {
+              state.freeRemaining = data.freeRemaining;
+              updateFreeQuota();
+            }
             break;
           case 'activity':
             addActivity(data.type, data.status, data.message);

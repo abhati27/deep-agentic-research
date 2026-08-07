@@ -14,6 +14,7 @@ const OPENAI_COMPATIBLE = {
   deepseek: { baseUrl: 'https://api.deepseek.com/v1', label: 'DeepSeek' },
   together: { baseUrl: 'https://api.together.xyz/v1', label: 'Together AI' },
   openrouter: { baseUrl: 'https://openrouter.ai/api/v1', label: 'OpenRouter' },
+  groq: { baseUrl: 'https://api.groq.com/openai/v1', label: 'Groq' },
   // Local models via Ollama's OpenAI-compatible endpoint. No key required.
   // Use 127.0.0.1 rather than "localhost": Node's fetch resolves localhost to
   // IPv6 (::1) first, and Ollama listens on IPv4 only, so "localhost" hangs.
@@ -22,6 +23,54 @@ const OPENAI_COMPATIBLE = {
 
 // Cap generation length so a rambling model can't run unbounded.
 const MAX_OUTPUT_TOKENS = 4096;
+
+// Transient statuses worth a retry (overload, rate limit, gateway errors).
+// Free tiers 503 fairly often, so a couple of backed-off retries smooth that
+// over before the request reaches the streaming loop.
+const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+
+function backoffDelay(attempt) {
+  return Math.min(4000, 500 * 2 ** attempt) + Math.floor(Math.random() * 200);
+}
+
+function wait(ms, signal) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(timer);
+        reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+      },
+      { once: true }
+    );
+  });
+}
+
+// fetch that retries transient failures before the response is consumed.
+async function fetchWithRetry(url, options, retries = 2) {
+  let attempt = 0;
+  while (true) {
+    let res;
+    try {
+      res = await fetch(url, options);
+    } catch (err) {
+      if (err.name === 'AbortError' || attempt >= retries) throw err;
+      await wait(backoffDelay(attempt++), options.signal);
+      continue;
+    }
+    if (RETRYABLE_STATUS.has(res.status) && attempt < retries) {
+      try {
+        await res.text(); // release the connection before retrying
+      } catch {
+        /* ignore */
+      }
+      await wait(backoffDelay(attempt++), options.signal);
+      continue;
+    }
+    return res;
+  }
+}
 
 class ProviderError extends Error {
   constructor(message, { retryable = false } = {}) {
@@ -62,7 +111,7 @@ function toChatMessages(system, messages) {
 }
 
 async function* streamOpenAI({ provider, model, apiKey, system, messages, signal }) {
-  const res = await fetch(`${provider.baseUrl}/chat/completions`, {
+  const res = await fetchWithRetry(`${provider.baseUrl}/chat/completions`, {
     method: 'POST',
     signal,
     headers: {
@@ -93,7 +142,7 @@ async function* streamOpenAI({ provider, model, apiKey, system, messages, signal
 }
 
 async function* streamAnthropic({ provider, model, apiKey, system, messages, signal }) {
-  const res = await fetch(`${provider.baseUrl}/v1/messages`, {
+  const res = await fetchWithRetry(`${provider.baseUrl}/v1/messages`, {
     method: 'POST',
     signal,
     headers: {
@@ -133,7 +182,7 @@ async function* streamGoogle({ provider, model, apiKey, system, messages, signal
     role: m.role === 'assistant' ? 'model' : 'user',
     parts: [{ text: m.content }],
   }));
-  const res = await fetch(
+  const res = await fetchWithRetry(
     `${provider.baseUrl}/models/${encodeURIComponent(model)}:generateContent?key=${apiKey}`,
     {
       method: 'POST',

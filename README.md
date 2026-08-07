@@ -120,7 +120,9 @@ GOOGLE_API_KEY=...        # free from Google AI Studio, powers the model
 TAVILY_API_KEY=...        # optional, free tier, enables Deep Research
 ```
 
-On boot the app detects the host key, selects a Gemini model by default, and visitors can just start asking. The key stays server-side and is never exposed to the browser. Because it is your key and your quota, add rate limiting or keep the link low-profile if you expect real traffic.
+On boot the app detects the host key, selects a host-backed model by default, and visitors can just start asking. The key stays server-side and is never exposed to the browser. [Groq](https://console.groq.com) is another good free option (very fast; free key, no billing).
+
+To protect your quota, each visitor gets a small number of **free messages** on your keys (default 4 per day, set `FREE_MESSAGE_LIMIT`). After that, they're prompted to add their own key in Settings, which lifts the limit for them. A running count shows under the input.
 
 ### Good to know
 
@@ -150,10 +152,11 @@ OPENROUTER_API_KEY=sk-or-...
 | Provider | Models |
 |---|---|
 | OpenAI | GPT-4o, GPT-4o Mini, o3-mini |
-| Google | Gemini 2.5 Pro, Gemini 2.5 Flash |
+| Google | Gemini 3.6 Flash, Gemini 2.5 Pro |
 | Anthropic | Claude Opus 4.8, Sonnet 5, Haiku 4.5 |
 | DeepSeek | DeepSeek V3, DeepSeek R1 |
 | Together AI | Llama 3.3 70B, Qwen 2.5 72B |
+| Groq | Llama 3.3 70B, Llama 3.1 8B (very fast) |
 | OpenRouter | Auto (any model it routes to) |
 | Local | Any model you've pulled with Ollama |
 

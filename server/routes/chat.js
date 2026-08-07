@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { createStream } from '../lib/sse.js';
 import { runResearch, ResearchError } from '../graph/research-graph.js';
 import { completeText, ProviderError } from '../ai/providers.js';
+import { remaining, consume } from '../lib/quota.js';
 import * as db from '../db/index.js';
 
 export const chatRouter = Router();
@@ -26,6 +27,7 @@ export const ENV_KEYS = {
   deepseek: 'DEEPSEEK_API_KEY',
   together: 'TOGETHER_API_KEY',
   openrouter: 'OPENROUTER_API_KEY',
+  groq: 'GROQ_API_KEY',
 };
 
 function keyFor(provider, clientKeys) {
@@ -52,6 +54,17 @@ chatRouter.post('/chat', async (req, res) => {
   };
   const tavilyKey = clientKeys.tavily || process.env.TAVILY_API_KEY || '';
 
+  // A request runs "on the house" when it uses the host's key rather than one
+  // the visitor supplied. Those are the only requests that count against the
+  // free allowance; bring-your-own-key requests are unlimited.
+  const usingHostKey = !clientKeys[provider] && !!(ENV_KEYS[provider] && process.env[ENV_KEYS[provider]]);
+  if (usingHostKey && remaining(req.ip) <= 0) {
+    return res.status(429).json({
+      error: 'You’ve used up the free messages on this demo. Add your own API key in Settings to keep going.',
+      limitReached: true,
+    });
+  }
+
   // Persist the user turn (creating the chat on the first message).
   const isNewChat = !chatId;
   if (isNewChat) {
@@ -61,8 +74,10 @@ chatRouter.post('/chat', async (req, res) => {
   db.addMessage(chatId, 'user', message, mode);
   db.touchChat(chatId);
 
+  const freeRemaining = usingHostKey ? consume(req.ip) : null;
+
   const stream = createStream(req, res);
-  stream.send('start', { chatId });
+  stream.send('start', { chatId, freeRemaining });
 
   // Capture the trail as it streams so we can persist it once done.
   const activities = [];
