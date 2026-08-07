@@ -19,7 +19,7 @@ function resolveKeys(req) {
   return keys;
 }
 
-const ENV_KEYS = {
+export const ENV_KEYS = {
   openai: 'OPENAI_API_KEY',
   google: 'GOOGLE_API_KEY',
   anthropic: 'ANTHROPIC_API_KEY',

@@ -154,6 +154,8 @@
     selectedRouterModel: 'gpt-4o',
     selectedReasoningModel: 'o3-mini',
     abortController: null,
+    serverProviders: [], // providers the host has keys for (usable without a client key)
+    serverSearch: false, // host has a Tavily key
   };
 
   // ============================================
@@ -197,9 +199,44 @@
     applyTheme(state.theme);
     setupEventListeners();
     refreshHistory();
+    loadServerConfig();
     updateModeIndicator();
     rebuildModelDropdowns();
     dom.chatInput.focus();
+  }
+
+  // Ask the server which providers it has keys for. When the host supplies a
+  // key (e.g. a free Gemini key), visitors can use the app with no setup: the
+  // matching models become selectable and one is chosen by default.
+  async function loadServerConfig() {
+    try {
+      const res = await fetch('/api/config');
+      if (!res.ok) return;
+      const cfg = await res.json();
+      state.serverProviders = Array.isArray(cfg.serverProviders) ? cfg.serverProviders : [];
+      state.serverSearch = !!cfg.search;
+    } catch {
+      return;
+    }
+    applyServerDefaults();
+    rebuildModelDropdowns();
+  }
+
+  // If nothing usable is selected but the host provides a key, pick a sensible
+  // default model from a host-backed provider.
+  function applyServerDefaults() {
+    if (!state.serverProviders.length || getSelectedModel()) return;
+    const order = ['google', 'openai', 'anthropic', 'openrouter', 'deepseek', 'together'];
+    for (const id of order.filter((p) => state.serverProviders.includes(p))) {
+      const provider = state.providers.find((p) => p.id === id);
+      const model = (provider?.modelList || []).find((m) => m.type === 'router') || provider?.modelList?.[0];
+      if (model) {
+        state.selectedRouterModel = model.value;
+        const btn = document.getElementById('btn-router-model');
+        btn?.querySelector('.selector-value') && (btn.querySelector('.selector-value').textContent = model.label);
+        return;
+      }
+    }
   }
 
   // ============================================
@@ -292,8 +329,15 @@
 
     state.providers.forEach((provider) => {
       const key = getApiKey(provider.id);
-      const isConfigured = provider.keyless || !!key;
-      const statusLabel = provider.keyless ? 'Local' : isConfigured ? 'Active' : 'Not set';
+      const serverBacked = state.serverProviders.includes(provider.id);
+      const isConfigured = provider.keyless || !!key || serverBacked;
+      const statusLabel = provider.keyless
+        ? 'Local'
+        : serverBacked && !key
+        ? 'Host key'
+        : isConfigured
+        ? 'Active'
+        : 'Not set';
 
       const card = document.createElement('div');
       card.className = 'provider-card';
@@ -384,7 +428,9 @@
     // Search-only providers (Tavily) never contribute models; keyless
     // providers (local Ollama) count as configured without a key.
     const usableProviders = state.providers.filter((p) => !p.search);
-    const configuredProviders = usableProviders.filter((p) => p.keyless || getApiKey(p.id));
+    const configuredProviders = usableProviders.filter(
+      (p) => p.keyless || getApiKey(p.id) || state.serverProviders.includes(p.id)
+    );
     const sourceProviders = configuredProviders.length > 0 ? configuredProviders : usableProviders;
 
     const routerModels = [];
@@ -450,7 +496,7 @@
 
         // Check if provider is configured
         const provider = state.providers.find((p) => (p.modelList || []).some((m) => m.value === value));
-        if (provider && !provider.keyless && !getApiKey(provider.id)) {
+        if (provider && !provider.keyless && !getApiKey(provider.id) && !state.serverProviders.includes(provider.id)) {
           showToast(`No API key set for ${provider.name}. Open Settings to configure.`, 'error', 4000);
         }
       });
@@ -947,7 +993,8 @@
     for (const provider of state.providers) {
       const match = (provider.modelList || []).find((m) => m.value === modelValue);
       if (match) {
-        const usable = provider.keyless || !!getApiKey(provider.id);
+        const usable =
+          provider.keyless || !!getApiKey(provider.id) || state.serverProviders.includes(provider.id);
         return { provider: provider.id, value: match.value, usable };
       }
     }

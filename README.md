@@ -111,9 +111,20 @@ docker build -t deep-agentic-research .
 docker run -p 3000:3000 deep-agentic-research
 ```
 
+### A public demo where visitors need no key
+
+Set one free-tier key on the host and the app works for everyone with zero setup. [Google Gemini](https://aistudio.google.com/apikey) is the easiest: its free tier needs no billing. In your host's environment, set:
+
+```env
+GOOGLE_API_KEY=...        # free from Google AI Studio, powers the model
+TAVILY_API_KEY=...        # optional, free tier, enables Deep Research
+```
+
+On boot the app detects the host key, selects a Gemini model by default, and visitors can just start asking. The key stays server-side and is never exposed to the browser. Because it is your key and your quota, add rate limiting or keep the link low-profile if you expect real traffic.
+
 ### Good to know
 
-- **Bring your own key.** The deployed app runs with no keys set; each visitor configures their own in Settings. To provide shared defaults, set the provider and `TAVILY_API_KEY` env vars on the host.
+- **Or bring your own key.** With no keys set, the app still runs and each visitor configures their own in Settings. Host keys and visitor keys can coexist; a visitor's own key takes priority.
 - **Local models are local.** Ollama needs an Ollama server the app can reach, so the Local option isn't available on a typical cloud host. Use a hosted provider there.
 - **History is ephemeral on free tiers.** SQLite lives on the instance disk, which most free plans wipe on redeploy. That's fine for a demo. Attach a persistent volume for durable history.
 
